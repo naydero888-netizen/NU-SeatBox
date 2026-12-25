@@ -2,12 +2,12 @@
   "version": 2,
   "builds": [
     { "src": "server.js", "use": "@vercel/node" },
-    { "src": "public/**", "use": "@vercel/static" }
+    { "src": "index.html", "use": "@vercel/static" },
+    { "src": "nu-logo.png", "use": "@vercel/static" }
   ],
   "routes": [
     { "src": "/api/(.*)", "dest": "/server.js" },
-    { "src": "/nu-logo.png", "dest": "/public/nu-logo.png" },
-    { "src": "/$", "dest": "/public/index.html" },
-    { "src": "/(.*)", "dest": "/public/index.html" }
+    { "src": "/nu-logo.png", "dest": "/nu-logo.png" },
+    { "src": "/(.*)", "dest": "/index.html" }
   ]
 }
