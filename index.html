@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NU SeatBox — ระบบจองห้องคอม อาคารปราบไตรจักร</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans Thai', 'Leelawadee UI', Tahoma, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    .seat-btn { transition: transform 0.12s ease, background-color 0.15s ease; }
+    .seat-btn:hover:not(:disabled) { transform: translateY(-2px) scale(1.06); z-index: 10; }
+    .seat-selected { box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.38); transform: scale(1.06); }
+    .step-active { border-color: #ea580c; background-color: #fff7ed; box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.2); }
+    .step-done { border-color: #10b981; background-color: #ecfdf5; }
+    .step-warn { border-color: #f59e0b; background-color: #fffbeb; }
+    .fade-in { animation: fadeIn 0.22s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col md:flex-row">
+  <!-- Left Sidebar (matches friend's clean layout in NU เทา-แสด theme) -->
+  <aside class="w-full md:w-64 bg-slate-800 text-slate-100 md:min-h-screen flex flex-col shrink-0 border-b-2 md:border-b-0 md:border-r-2 border-orange-500 shadow-lg z-20">
+    <!-- Brand -->
+    <div class="p-4 flex items-center gap-3 border-b border-slate-700/80">
+      <img src="/nu-logo.png" alt="โลโก้มหาวิทยาลัยนเรศวร" class="w-11 h-11 rounded-full object-cover bg-white shrink-0 ring-2 ring-orange-400/70 shadow-sm" />
+      <div class="min-w-0">
+        <h1 class="font-bold text-base leading-tight text-white truncate"><span class="text-orange-400">NU</span> SeatBox</h1>
+        <p class="text-[11px] text-slate-300 truncate">อาคารปราบไตรจักร ชั้น 4</p>
+      </div>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="flex md:flex-col gap-1.5 p-3 overflow-x-auto md:overflow-visible flex-1">
+      <button data-tab="map" class="tab-btn flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-left text-sm font-semibold whitespace-nowrap bg-orange-600 text-white shadow-sm transition">
+        <i data-lucide="sparkles" class="w-4 h-4 shrink-0"></i>
+        <div class="min-w-0">
+          <div class="leading-tight">จองห้องคอม AI</div>
+          <div class="text-[10px] font-normal opacity-85 hidden md:block">Pipeline 6 ขั้นตอน</div>
+        </div>
+      </button>
+      <button data-tab="bookings" class="tab-btn flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-left text-sm font-medium whitespace-nowrap text-slate-300 hover:bg-slate-700/70 hover:text-white transition">
+        <span class="flex items-center gap-2.5">
+          <i data-lucide="database" class="w-4 h-4 shrink-0"></i>
+          <span>รายการจอง &amp; เสีย</span>
+        </span>
+        <span id="navBookingCount" class="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-700 text-orange-300 font-bold">0</span>
+      </button>
+      <button data-tab="monitoring" class="tab-btn flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-left text-sm font-medium whitespace-nowrap text-slate-300 hover:bg-slate-700/70 hover:text-white transition">
+        <i data-lucide="bar-chart-3" class="w-4 h-4 shrink-0"></i>
+        <div>
+          <div class="leading-tight">Dashboard</div>
+          <div class="text-[10px] text-slate-400 hidden md:block">Log &amp; ผลลัพธ์</div>
+        </div>
+      </button>
+      <button data-tab="settings" class="tab-btn flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-left text-sm font-medium whitespace-nowrap text-slate-300 hover:bg-slate-700/70 hover:text-white transition">
+        <i data-lucide="settings" class="w-4 h-4 shrink-0"></i>
+        <div>
+          <div class="leading-tight">ตั้งค่า (Settings)</div>
+          <div class="text-[10px] text-slate-400 hidden md:block">เกณฑ์ Business Logic</div>
+        </div>
+      </button>
+    </nav>
+
+    <!-- Bottom-left Live Gemini API + Supabase Cloud Status Pill (exact friend's style!) -->
+    <div class="p-3 border-t border-slate-700/80 hidden md:block">
+      <div id="apiStatusPill" class="rounded-xl bg-slate-900/80 border border-emerald-500/40 px-3 py-2.5">
+        <div class="flex items-center gap-2 text-xs font-semibold text-emerald-400">
+          <span id="apiDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="apiStatusTitle">กำลังตรวจสอบ API...</span>
+        </div>
+        <p id="apiStatusSub" class="text-[10px] text-slate-400 mt-0.5 font-mono">gemini-2.5-flash • Supabase Cloud</p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="flex-1 min-w-0 p-4 sm:p-6 space-y-5 max-w-6xl w-full mx-auto">
+    <!-- Top Header Title -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 id="pageHeading" class="text-xl font-bold text-slate-900">จองห้องคอมด้วย AI &amp; ผังที่นั่งจริง</h2>
+        <p class="text-xs text-slate-500 mt-0.5">เลือกห้อง ปราบ 14, 24, 34, 44 (112 ที่) หรือ ปราบ 54, 64 Self-Access (50 ที่) — เชื่อมฐานข้อมูล Supabase Cloud จริง</p>
+      </div>
+      <div id="topApiBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-300 shadow-sm">
+        <span id="topApiDot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <span id="topApiText">กำลังตรวจสอบ Gemini API...</span>
+      </div>
+    </div>
+
+    <!-- Room Selector Bar -->
+    <div id="roomSelectorBar" class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+        <span class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+          <i data-lucide="door-closed" class="w-4 h-4 text-orange-600"></i>
+          เลือกห้องปฏิบัติการ (อาคารปราบไตรจักร ชั้น 4)
+        </span>
+        <span id="activeRoomSummary" class="text-[11px] font-semibold text-orange-700 bg-orange-50 border border-orange-200 px-2.5 py-0.5 rounded-full"></span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2" id="roomButtons"></div>
+    </div>
+
+    <!-- TAB 1: MAP & AI WORKFLOW -->
+    <section id="tab-map" class="tab-panel fade-in space-y-5">
+      <!-- AI Input Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-chip="ขอที่นั่งใกล้แอร์ 1 ที่" class="ai-chip text-[11px] px-2.5 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100">"ขอใกล้แอร์"</button>
+            <button type="button" data-chip="ขอที่นั่งใกล้ประตู 1 ที่" class="ai-chip text-[11px] px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">"ขอใกล้ประตู"</button>
+            <button type="button" data-chip="ขอที่นั่งโซนหน้าซ้าย ใกล้อาจารย์ 1 ที่" class="ai-chip text-[11px] px-2.5 py-1 rounded-full bg-red-50 text-red-700 border border-red-200 hover:bg-red-100">"หน้าซ้าย ใกล้อาจารย์"</button>
+            <button type="button" data-chip="ขอที่นั่งติดกัน 2 ที่ โซนหลังขวา" class="ai-chip text-[11px] px-2.5 py-1 rounded-full bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100">"ติดกัน 2 ที่ หลังขวา"</button>
+            <button type="button" data-chip="แจ้งคอมเสีย 21 หน้าจอไม่ติด" class="ai-chip text-[11px] px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100">"แจ้งคอมเสีย 21"</button>
+          </div>
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium">
+            <button type="button" id="modeClassBtn" class="px-3 py-1 rounded-lg bg-white text-orange-700 shadow-sm">เรียนปกติ</button>
+            <button type="button" id="modeExamBtn" class="px-3 py-1 rounded-lg text-slate-600">โหมดสอบ</button>
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <input type="text" id="aiPromptInput" placeholder="พิมพ์ความต้องการ เช่น ขอที่นั่งใกล้แอร์ 1 ที่, ขอหน้าซ้าย 2 ที่ หรือ คอม 21 เปิดไม่ติด" class="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
+          <button type="button" id="runAiBtn" class="px-5 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold flex items-center justify-center gap-2 shrink-0 transition">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+            <span>ประมวลผลด้วย AI</span>
+          </button>
+        </div>
+
+        <div class="text-[11px] text-slate-500">เรียกใช้ Gemini API (<code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">gemini-2.5-flash</code>) ผ่าน Backend อย่างปลอดภัย</div>
+
+        <!-- 6-Step Pipeline -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1" id="pipelineSteps">
+          <div data-step="1" class="step-card rounded-xl border border-slate-200 px-3 py-2"><div class="text-[10px] font-bold text-slate-500">1. Trigger</div><div class="text-[11px] font-medium text-slate-800 step-desc truncate">รอคำสั่ง</div></div>
+          <div data-step="2" class="step-card rounded-xl border border-slate-200 px-3 py-2"><div class="text-[10px] font-bold text-slate-500">2. AI Processing</div><div class="text-[11px] font-medium text-slate-800 step-desc truncate">Gemini 2.5 Flash</div></div>
+          <div data-step="3" class="step-card rounded-xl border border-slate-200 px-3 py-2"><div class="text-[10px] font-bold text-slate-500">3. Business Logic</div><div class="text-[11px] font-medium text-slate-800 step-desc truncate">เช็กว่าง/สอบ</div></div>
+          <div data-step="4" class="step-card rounded-xl border border-slate-200 px-3 py-2"><div class="text-[10px] font-bold text-slate-500">4. Automated Action</div><div class="text-[11px] font-medium text-slate-800 step-desc truncate">บันทึกลง Supabase</div></div>
+          <div data-step="5" class="step-card rounded-xl border border-slate-200 px-3 py-2"><div class="text-[10px] font-bold text-slate-500">5. Monitoring</div><div class="text-[11px] font-medium text-slate-800 step-desc truncate">บันทึก Log</div></div>
+          <div data-step="6" class="step-card rounded-xl border border-slate-200 px-3 py-2"><div class="text-[10px] font-bold text-slate-500">6. Outcome</div><div class="text-[11px] font-medium text-slate-800 step-desc truncate">อัปเดต KPI</div></div>
+        </div>
+      </div>
+
+      <!-- Map + Booking Sidebar -->
+      <div class="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
+        <div class="xl:col-span-2 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="mapTitle" class="font-bold text-slate-900 text-sm">ผังห้อง ปราบ 14</h3>
+            <div class="flex items-center gap-3 text-xs font-semibold">
+              <span class="text-emerald-700">ว่าง <strong id="countAvailable">0</strong></span>
+              <span class="text-orange-700">จองแล้ว <strong id="countBooked">0</strong></span>
+              <span class="text-rose-700">เสีย <strong id="countBroken">0</strong></span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-x-3 gap-y-1.5 text-[11px] text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/80">
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-red-100 border-2 border-red-500"></span> เวทีอาจารย์</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-yellow-50 border-2 border-yellow-400"></span> โซนที่นั่ง</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-purple-100 border-2 border-purple-500"></span> แอร์</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-green-100 border-2 border-green-500"></span> ประตู</span>
+            <span class="text-slate-300">|</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-100 border border-emerald-400"></span> ว่าง</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-orange-600 border border-orange-700"></span> ที่เลือก</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-slate-300 border border-slate-400"></span> จองแล้ว</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-rose-100 border border-rose-400"></span> เสีย</span>
+            <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-amber-100 border border-amber-400 border-dashed"></span> เว้นสอบ</span>
+          </div>
+
+          <div class="overflow-x-auto pb-1">
+            <div class="min-w-[660px] mx-auto border-2 border-slate-300 bg-white rounded-2xl p-3 space-y-3">
+              <div class="flex justify-center">
+                <div class="w-64 rounded-xl bg-red-50 border-2 border-red-500 px-4 py-2 text-center">
+                  <div class="flex items-center justify-center gap-1.5 text-red-700 font-bold text-xs">
+                    <i data-lucide="presentation" class="w-4 h-4 text-red-600"></i>
+                    <span id="instructorLabel">เวทีอาจารย์ / โต๊ะคุมสอบ</span>
+                  </div>
+                  <div class="text-[10px] text-red-600/80">หน้าห้องเรียน • จอโปรเจกเตอร์</div>
+                </div>
+              </div>
+              <div class="flex items-stretch gap-2.5">
+                <div class="w-9 shrink-0 flex flex-col justify-between py-2">
+                  <div class="h-14 rounded-lg bg-purple-50 border-2 border-purple-500 flex flex-col items-center justify-center text-purple-700"><i data-lucide="wind" class="w-3 h-3"></i><span class="text-[8px] font-bold">แอร์</span></div>
+                  <div class="h-14 rounded-lg bg-purple-50 border-2 border-purple-500 flex flex-col items-center justify-center text-purple-700"><i data-lucide="wind" class="w-3 h-3"></i><span class="text-[8px] font-bold">แอร์</span></div>
+                  <div class="h-14 rounded-lg bg-purple-50 border-2 border-purple-500 flex flex-col items-center justify-center text-purple-700"><i data-lucide="wind" class="w-3 h-3"></i><span class="text-[8px] font-bold">แอร์</span></div>
+                </div>
+                <div id="seatGrid" class="flex-1 grid grid-cols-2 gap-x-4 gap-y-3 items-start"></div>
+                <div class="w-10 shrink-0 flex flex-col justify-between gap-2">
+                  <div class="h-12 rounded-lg bg-green-50 border-2 border-green-500 flex flex-col items-center justify-center text-green-700"><i data-lucide="door-open" class="w-3 h-3"></i><span class="text-[7px] font-bold">ประตู1</span></div>
+                  <div class="h-10 rounded-lg bg-purple-50 border-2 border-purple-500 flex flex-col items-center justify-center text-purple-700"><i data-lucide="wind" class="w-3 h-3"></i><span class="text-[7px] font-bold">แอร์</span></div>
+                  <div class="h-10 rounded-lg bg-purple-50 border-2 border-purple-500 flex flex-col items-center justify-center text-purple-700"><i data-lucide="wind" class="w-3 h-3"></i><span class="text-[7px] font-bold">แอร์</span></div>
+                  <div class="h-10 rounded-lg bg-purple-50 border-2 border-purple-500 flex flex-col items-center justify-center text-purple-700"><i data-lucide="wind" class="w-3 h-3"></i><span class="text-[7px] font-bold">แอร์</span></div>
+                  <div class="h-12 rounded-lg bg-green-50 border-2 border-green-500 flex flex-col items-center justify-center text-green-700"><i data-lucide="door-open" class="w-3 h-3"></i><span class="text-[7px] font-bold">ประตู2</span></div>
+                </div>
+              </div>
+              <div id="mapCaption" class="text-center text-[11px] text-slate-400"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Booking Panel -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-slate-900 text-base flex items-center gap-1.5"><i data-lucide="ticket" class="w-4 h-4 text-orange-600"></i>ยืนยันการจอง</h3>
+            <span id="currentModeTag" class="text-[11px] px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 font-semibold">โหมดเรียน</span>
+          </div>
+          <div class="text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl px-3 py-2 flex justify-between">
+            <span>ห้องที่เลือก:</span><span id="sidebarRoomLabel" class="text-orange-700">ปราบ 14</span>
+          </div>
+          <div class="bg-slate-50 rounded-xl p-3 border border-slate-200 min-h-[70px]">
+            <p class="text-[11px] text-slate-500 mb-1.5">ที่นั่งที่เลือก (<span id="selectedCount">0</span>):</p>
+            <div id="selectedSeatsChips" class="flex flex-wrap gap-1.5"><span class="text-xs text-slate-400">ยังไม่ได้เลือกที่นั่ง</span></div>
+          </div>
+          <div id="distanceInfo" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900"></div>
+          <form id="bookingForm" class="space-y-3">
+            <input type="text" id="studentIdInput" required placeholder="รหัสนิสิต เช่น 67123456" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
+            <input type="text" id="studentNameInput" required placeholder="ชื่อ - นามสกุล เช่น สมชาย สบายดี" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
+            <input type="text" id="courseInput" value="231343 Artificial Intelligence (09:00-12:00)" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold transition">ยืนยันการจองลง Supabase</button>
+            <button type="button" id="reportSelectedBrokenBtn" class="w-full py-2 rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold transition">แจ้งที่นั่งที่เลือกเป็น "เครื่องเสีย"</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: BOOKINGS -->
+    <section id="tab-bookings" class="tab-panel hidden fade-in">
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="bookingsHeaderTitle" class="font-bold text-slate-900 text-base">ตารางการจอง &amp; เครื่องเสีย</h3>
+          <button type="button" id="exportCsvBtn" class="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700">ส่งออก CSV (ทุกห้อง)</button>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-3">
+          <input type="text" id="searchBookingInput" placeholder="ค้นหาเลขที่นั่ง รหัสนิสิต หรือชื่อ..." class="flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
+          <select id="filterBookingStatus" class="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"><option value="all">ทั้งหมด</option><option value="BOOKED">จองแล้ว</option><option value="BROKEN">เครื่องเสีย</option></select>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="text-xs text-slate-500 uppercase bg-slate-50 border-y border-slate-200">
+              <tr><th class="px-3 py-2.5">ห้อง / ที่นั่ง</th><th class="px-3 py-2.5">โซน</th><th class="px-3 py-2.5">ผู้จอง / หมายเหตุ</th><th class="px-3 py-2.5">สถานะ</th><th class="px-3 py-2.5 text-right">จัดการ</th></tr>
+            </thead>
+            <tbody id="bookingsTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: MONITORING -->
+    <section id="tab-monitoring" class="tab-panel hidden fade-in space-y-5">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm"><p class="text-xs text-slate-500">ความจุห้อง</p><p id="kpiCap" class="text-2xl font-bold mt-1">112</p></div>
+        <div class="bg-white rounded-2xl border border-emerald-200 p-4 shadow-sm"><p class="text-xs text-emerald-700">ว่างพร้อมใช้</p><p id="kpiAvail" class="text-2xl font-bold text-emerald-600 mt-1">0</p></div>
+        <div class="bg-white rounded-2xl border border-orange-200 p-4 shadow-sm"><p class="text-xs text-orange-700">จองแล้ว</p><p id="kpiBooked" class="text-2xl font-bold text-orange-600 mt-1">0</p></div>
+        <div class="bg-white rounded-2xl border border-rose-200 p-4 shadow-sm"><p class="text-xs text-rose-700">เครื่องเสีย</p><p id="kpiBroken" class="text-2xl font-bold text-rose-600 mt-1">0</p></div>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+        <h3 id="zoneBarsTitle" class="font-bold text-slate-900 text-sm">อัตราการจองแยกตามโซน</h3>
+        <div id="zoneBars" class="space-y-3"></div>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+        <h3 class="font-bold text-slate-900 text-sm">Workflow Logs (Supabase)</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left">
+            <thead class="text-slate-500 uppercase bg-slate-50 border-y border-slate-200"><tr><th class="px-3 py-2">เวลา</th><th class="px-3 py-2">ระดับ</th><th class="px-3 py-2">รายละเอียด</th></tr></thead>
+            <tbody id="logsTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: SETTINGS -->
+    <section id="tab-settings" class="tab-panel hidden fade-in">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <h3 class="font-bold text-slate-900 text-base">ตั้งค่าเงื่อนไขการจอง (Business Logic)</h3>
+          <div>
+            <label for="settingMaxSeats" class="block text-xs font-semibold text-slate-700 mb-1">จำนวนที่นั่งสูงสุดที่จองได้ต่อครั้ง</label>
+            <select id="settingMaxSeats" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"><option value="1">1 ที่นั่ง / ครั้ง</option><option value="2">2 ที่นั่ง / ครั้ง</option><option value="4" selected>4 ที่นั่ง / ครั้ง</option></select>
+          </div>
+          <div>
+            <label for="settingExamPattern" class="block text-xs font-semibold text-slate-700 mb-1">รูปแบบเว้นระยะโหมดสอบ</label>
+            <select id="settingExamPattern" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"><option value="checker">สลับฟันปลา</option><option value="column">เว้นคอลัมน์เว้นคอลัมน์</option></select>
+          </div>
+          <button type="button" id="saveSettingsBtn" class="w-full py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold">บันทึกการตั้งค่า</button>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+          <h3 class="font-bold text-slate-900 text-base">จัดการฐานข้อมูล Supabase Cloud</h3>
+          <button type="button" id="settingsClearLogsBtn" class="w-full py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold">ล้างประวัติ Log ทั้งหมด</button>
+          <button type="button" id="settingsResetAllBtn" class="w-full py-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold">รีเซ็ตที่นั่งทั้งหมดกลับเป็นว่าง</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg"></div>
+
+  <script>
+    (function () {
+      const ROOMS_META = [
+        { id: '14', name: 'ปราบ 14', type: 'LAB', capacity: 112 },
+        { id: '24', name: 'ปราบ 24', type: 'LAB', capacity: 112 },
+        { id: '34', name: 'ปราบ 34', type: 'LAB', capacity: 112 },
+        { id: '44', name: 'ปราบ 44', type: 'LAB', capacity: 112 },
+        { id: '54', name: 'ปราบ 54', type: 'SELF_ACCESS', capacity: 50 },
+        { id: '64', name: 'ปราบ 64', type: 'SELF_ACCESS', capacity: 50 }
+      ];
+      const ZONES_112 = [
+        { key: 'FRONT_LEFT', label: 'โซนหน้าซ้าย (1–28)', sub: '4×7', rows: [[1,7],[8,14],[15,21],[22,28]], rOffset: 0, cOffset: 0, color: 'bg-red-500' },
+        { key: 'FRONT_RIGHT', label: 'โซนหน้าขวา (29–56)', sub: '4×7', rows: [[29,35],[36,42],[43,49],[50,56]], rOffset: 0, cOffset: 7, color: 'bg-amber-500' },
+        { key: 'BACK_LEFT', label: 'โซนหลังซ้าย (57–84)', sub: '4×7', rows: [[57,63],[64,70],[71,77],[78,84]], rOffset: 4, cOffset: 0, color: 'bg-purple-500' },
+        { key: 'BACK_RIGHT', label: 'โซนหลังขวา (85–112)', sub: '4×7', rows: [[85,91],[92,98],[99,105],[106,112]], rOffset: 4, cOffset: 7, color: 'bg-emerald-500' }
+      ];
+      const ZONES_50 = [
+        { key: 'LEFT', label: 'โซนฝั่งซ้าย (1–25)', sub: '5×5', rows: [[1,5],[6,10],[11,15],[16,20],[21,25]], rOffset: 0, cOffset: 0, color: 'bg-orange-500' },
+        { key: 'RIGHT', label: 'โซนฝั่งขวา (26–50)', sub: '5×5', rows: [[26,30],[31,35],[36,40],[41,45],[46,50]], rOffset: 0, cOffset: 5, color: 'bg-emerald-500' }
+      ];
+
+      let activeRoom = '14';
+      let mode = 'CLASS';
+      let settings = { maxSeats: 4, examPattern: 'checker' };
+      let dbState = { rooms: {}, logs: [] };
+      let selected = new Set();
+
+      const getMeta = id => ROOMS_META.find(r => r.id === id) || ROOMS_META[0];
+      const getZones = id => getMeta(id).capacity === 50 ? ZONES_50 : ZONES_112;
+      const showToast = msg => {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(window.__tt);
+        window.__tt = setTimeout(() => el.classList.add('hidden'), 2600);
+      };
+
+      function getSeatCoords(roomId, seatNum) {
+        const zones = getZones(roomId);
+        for (const z of zones) {
+          for (let rIdx = 0; rIdx < z.rows.length; rIdx++) {
+            const [s, e] = z.rows[rIdx];
+            if (seatNum >= s && seatNum <= e) {
+              const localCol = seatNum - s;
+              const width = e - s + 1;
+              const isLeft = ['FRONT_LEFT','BACK_LEFT','LEFT'].includes(z.key);
+              const isRight = ['FRONT_RIGHT','BACK_RIGHT','RIGHT'].includes(z.key);
+              return { zone: z.key, zoneLabel: z.label, localRow: rIdx, colIdx: localCol, row: z.rOffset + rIdx, col: z.cOffset + localCol, isLeftWall: isLeft && localCol <= 1, isRightWall: isRight && localCol >= width - 2 };
+            }
+          }
+        }
+        return { zone: '', zoneLabel: '', localRow: 0, colIdx: 0, row: 0, col: 0, isLeftWall: false, isRightWall: false };
+      }
+
+      function isExamBlocked(c) {
+        if (mode !== 'EXAM') return false;
+        return settings.examPattern === 'column' ? c.colIdx % 2 === 1 : (c.localRow + c.colIdx) % 2 === 1;
+      }
+
+      async function checkStatus() {
+        try {
+          const res = await fetch('/api/status');
+          const d = await res.json();
+          const title = document.getElementById('apiStatusTitle');
+          const sub = document.getElementById('apiStatusSub');
+          const dot = document.getElementById('apiDot');
+          const pill = document.getElementById('apiStatusPill');
+          const topBadge = document.getElementById('topApiBadge');
+          const topDot = document.getElementById('topApiDot');
+          const topText = document.getElementById('topApiText');
+          if (d.geminiReady && d.supabaseReady) {
+            title.textContent = 'Gemini API พร้อมใช้งาน';
+            title.className = 'text-emerald-400';
+            dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+            pill.className = 'rounded-xl bg-slate-900/80 border border-emerald-500/50 px-3 py-2.5';
+            topBadge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-300 shadow-sm';
+            topDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+            topText.textContent = `พร้อมใช้งาน • ${d.model}`;
+          } else if (!d.supabaseReady) {
+            title.textContent = 'รอใส่ SUPABASE ใน Env';
+            title.className = 'text-amber-300';
+            dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+            pill.className = 'rounded-xl bg-slate-900/80 border border-amber-500/50 px-3 py-2.5';
+            topBadge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300 shadow-sm';
+            topDot.className = 'w-2 h-2 rounded-full bg-amber-500';
+            topText.textContent = 'รอตั้งค่า Supabase Env';
+          } else {
+            title.textContent = 'รอใส่ GEMINI_API_KEY';
+            title.className = 'text-amber-300';
+            dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+            pill.className = 'rounded-xl bg-slate-900/80 border border-amber-500/50 px-3 py-2.5';
+            topBadge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300 shadow-sm';
+            topDot.className = 'w-2 h-2 rounded-full bg-amber-500';
+            topText.textContent = 'รอตั้งค่า GEMINI_API_KEY';
+          }
+          sub.textContent = `${d.model} • Supabase Cloud`;
+        } catch (e) {}
+      }
+
+      async function fetchState() {
+        const res = await fetch('/api/state');
+        dbState = await res.json();
+        renderAll();
+      }
+
+      function renderRoomButtons() {
+        const meta = getMeta(activeRoom);
+        document.getElementById('activeRoomSummary').textContent = `${meta.name} (${meta.capacity} เครื่อง)`;
+        document.getElementById('roomButtons').innerHTML = ROOMS_META.map(m => {
+          const rows = dbState.rooms[m.id] || [];
+          const used = rows.filter(r => r.status === 'BOOKED').length;
+          const broken = rows.filter(r => r.status === 'BROKEN').length;
+          const active = m.id === activeRoom;
+          return `<button type="button" data-room="${m.id}" class="rounded-xl border px-3 py-2 text-left transition ${active ? 'bg-orange-600 text-white border-orange-700' : 'bg-slate-50 hover:bg-orange-50 text-slate-800 border-slate-200'}">
+            <div class="flex justify-between text-xs font-bold"><span>${m.name}</span><span class="${active ? 'text-orange-100' : 'text-slate-500'}">${m.capacity}</span></div>
+            <div class="text-[10px] ${active ? 'text-orange-100' : 'text-slate-500'}">${m.type === 'SELF_ACCESS' ? 'Self-Access • ' : ''}จอง ${used}${broken ? ' • เสีย ' + broken : ''}</div>
+          </button>`;
+        }).join('');
+        document.querySelectorAll('[data-room]').forEach(b => b.addEventListener('click', () => { activeRoom = b.dataset.room; selected.clear(); renderAll(); }));
+      }
+
+      function renderSeatGrid() {
+        const meta = getMeta(activeRoom);
+        const zones = getZones(activeRoom);
+        const rows = dbState.rooms[activeRoom] || [];
+        const byCode = {};
+        rows.forEach(r => { byCode[r.seat_code] = r; });
+
+        document.getElementById('mapTitle').textContent = `ผังห้อง ${meta.name} (${meta.capacity} ที่นั่ง)`;
+        document.getElementById('sidebarRoomLabel').textContent = `${meta.name} (${meta.capacity} เครื่อง)`;
+        document.getElementById('mapCaption').textContent = meta.capacity === 50 ? 'ฝั่งซ้าย 1–25 (5×5) • ฝั่งขวา 26–50 (5×5)' : 'หน้าซ้าย 1–28 • หน้าขวา 29–56 • หลังซ้าย 57–84 • หลังขวา 85–112';
+
+        let avail = 0, booked = 0, broken = 0;
+        let html = '';
+        for (const z of zones) {
+          html += `<div class="rounded-xl border-2 border-yellow-400 bg-yellow-50/40 p-2.5"><div class="flex justify-between px-1 mb-1.5 text-[10px] font-bold text-amber-900"><span>${z.label}</span><span>${z.sub}</span></div><div class="flex flex-col gap-1.5">`;
+          for (const [s, e] of z.rows) {
+            html += `<div class="flex justify-center gap-1.5">`;
+            for (let n = s; n <= e; n++) {
+              const item = byCode[n] || { seat_code: n, status: 'AVAILABLE', note: '' };
+              const c = getSeatCoords(activeRoom, n);
+              const blocked = item.status === 'AVAILABLE' && isExamBlocked(c);
+              if (item.status === 'AVAILABLE' && !blocked) avail++;
+              else if (item.status === 'BOOKED') booked++;
+              else if (item.status === 'BROKEN') broken++;
+
+              let cls = 'bg-emerald-100 border-emerald-400 text-emerald-900 hover:bg-emerald-200', dis = '';
+              if (selected.has(n)) cls = 'bg-orange-600 border-orange-700 text-white seat-selected';
+              else if (item.status === 'BOOKED') { cls = 'bg-slate-300 border-slate-400 text-slate-600 cursor-not-allowed'; dis = 'disabled'; }
+              else if (item.status === 'BROKEN') { cls = 'bg-rose-100 border-rose-400 text-rose-700 cursor-not-allowed'; dis = 'disabled'; }
+              else if (blocked) { cls = 'bg-amber-50 border-amber-300 border-dashed text-amber-400 cursor-not-allowed'; dis = 'disabled'; }
+              const sz = meta.capacity === 50 ? 'w-11 h-9' : 'w-9 h-8';
+              html += `<button type="button" data-seat="${n}" ${dis} class="seat-btn ${sz} rounded-lg border text-[11px] font-bold ${cls}">${n}</button>`;
+            }
+            html += `</div>`;
+          }
+          html += `</div></div>`;
+        }
+        document.getElementById('seatGrid').innerHTML = html;
+        document.getElementById('countAvailable').textContent = avail;
+        document.getElementById('countBooked').textContent = booked;
+        document.getElementById('countBroken').textContent = broken;
+
+        document.querySelectorAll('[data-seat]').forEach(btn => btn.addEventListener('click', () => {
+          const n = Number(btn.dataset.seat);
+          if (selected.has(n)) selected.delete(n);
+          else {
+            if (selected.size >= settings.maxSeats) return showToast(`จองได้สูงสุด ${settings.maxSeats} ที่/ครั้ง`);
+            selected.add(n);
+          }
+          renderSeatGrid(); renderSelected();
+        }));
+      }
+
+      function renderSelected() {
+        const arr = Array.from(selected).sort((a,b) => a - b);
+        document.getElementById('selectedCount').textContent = arr.length;
+        document.getElementById('selectedSeatsChips').innerHTML = arr.length
+          ? arr.map(n => `<span class="px-2.5 py-1 rounded-lg bg-orange-600 text-white text-xs font-bold">${n}</span>`).join('')
+          : `<span class="text-xs text-slate-400">ยังไม่ได้เลือกที่นั่ง</span>`;
+        const box = document.getElementById('distanceInfo');
+        if (!arr.length) return box.classList.add('hidden');
+        const c = getSeatCoords(activeRoom, arr[0]);
+        const tags = [];
+        if (c.isLeftWall || c.isRightWall) tags.push('ใกล้แอร์');
+        if (c.isRightWall && (c.localRow <= 1 || c.localRow >= 3)) tags.push('ใกล้ประตู');
+        box.textContent = `ที่นั่ง #${arr[0]} อยู่${c.zoneLabel}${tags.length ? ' • ' + tags.join(', ') : ''}`;
+        box.classList.remove('hidden');
+      }
+
+      function renderBookings() {
+        const meta = getMeta(activeRoom);
+        const total = ROOMS_META.reduce((a, m) => a + (dbState.rooms[m.id] || []).filter(r => r.status !== 'AVAILABLE').length, 0);
+        document.getElementById('navBookingCount').textContent = total;
+        document.getElementById('bookingsHeaderTitle').textContent = `ตารางการจอง & เครื่องเสีย — ${meta.name}`;
+        const q = document.getElementById('searchBookingInput').value.trim().toLowerCase();
+        const st = document.getElementById('filterBookingStatus').value;
+        const rows = (dbState.rooms[activeRoom] || []).filter(r => r.status !== 'AVAILABLE' && (st === 'all' || r.status === st) && (!q || String(r.seat_code).includes(q) || JSON.stringify(r.booking || r.note).toLowerCase().includes(q)));
+        document.getElementById('bookingsTableBody').innerHTML = rows.map(r => `
+          <tr>
+            <td class="px-3 py-2.5 font-bold">${meta.name} #${r.seat_code}</td>
+            <td class="px-3 py-2.5 text-xs text-slate-600">${r.zone}</td>
+            <td class="px-3 py-2.5 text-xs">${r.status === 'BOOKED' && r.booking ? `${r.booking.studentId} ${r.booking.studentName}` : r.note}</td>
+            <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${r.status === 'BOOKED' ? 'bg-orange-50 text-orange-700' : 'bg-rose-50 text-rose-700'}">${r.status === 'BOOKED' ? 'จองแล้ว' : 'เครื่องเสีย'}</span></td>
+            <td class="px-3 py-2.5 text-right"><button type="button" data-rel="${r.seat_code}" class="px-2.5 py-1 rounded-lg border text-xs">${r.status === 'BOOKED' ? 'ยกเลิก' : 'ซ่อมเสร็จ'}</button></td>
+          </tr>`).join('');
+        document.querySelectorAll('[data-rel]').forEach(b => b.addEventListener('click', async () => {
+          const res = await fetch('/api/seats/release', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roomId: activeRoom, seatCode: Number(b.dataset.rel) }) });
+          dbState = (await res.json()).state; renderAll(); showToast(`คืนที่นั่ง #${b.dataset.rel} แล้ว`);
+        }));
+      }
+
+      function renderMonitoring() {
+        const meta = getMeta(activeRoom);
+        const rows = dbState.rooms[activeRoom] || [];
+        document.getElementById('kpiCap').textContent = meta.capacity;
+        document.getElementById('kpiAvail').textContent = rows.filter(r => r.status === 'AVAILABLE').length;
+        document.getElementById('kpiBooked').textContent = rows.filter(r => r.status === 'BOOKED').length;
+        document.getElementById('kpiBroken').textContent = rows.filter(r => r.status === 'BROKEN').length;
+        document.getElementById('zoneBarsTitle').textContent = `อัตราการจองแยกตามโซน — ${meta.name}`;
+        document.getElementById('zoneBars').innerHTML = getZones(activeRoom).map(z => {
+          const zs = rows.filter(r => r.zone === z.key);
+          const zb = zs.filter(r => r.status === 'BOOKED').length;
+          const pct = zs.length ? Math.round((zb / zs.length) * 100) : 0;
+          return `<div><div class="flex justify-between text-xs mb-1"><span>${z.label}</span><span>${zb}/${zs.length} (${pct}%)</span></div><div class="h-2.5 bg-slate-100 rounded-full"><div class="h-full rounded-full ${z.color}" style="width:${pct}%"></div></div></div>`;
+        }).join('');
+        document.getElementById('logsTableBody').innerHTML = (dbState.logs || []).map(l => `<tr><td class="px-3 py-2 font-mono text-slate-500">${l.time}</td><td class="px-3 py-2 font-semibold">${l.level}</td><td class="px-3 py-2">${l.message}</td></tr>`).join('');
+      }
+
+      function renderAll() {
+        document.getElementById('modeClassBtn').className = mode === 'CLASS' ? 'px-3 py-1 rounded-lg bg-white text-orange-700 shadow-sm' : 'px-3 py-1 rounded-lg text-slate-600';
+        document.getElementById('modeExamBtn').className = mode === 'EXAM' ? 'px-3 py-1 rounded-lg bg-amber-500 text-white shadow-sm' : 'px-3 py-1 rounded-lg text-slate-600';
+        document.getElementById('currentModeTag').textContent = mode === 'EXAM' ? 'โหมดสอบ' : 'โหมดเรียน';
+        renderRoomButtons(); renderSeatGrid(); renderSelected(); renderBookings(); renderMonitoring();
+      }
+
+      function setStep(num, cls, txt) {
+        const el = document.querySelector(`.step-card[data-step="${num}"]`);
+        if (!el) return;
+        el.classList.remove('step-active', 'step-done', 'step-warn');
+        if (cls) el.classList.add(cls);
+        if (txt) el.querySelector('.step-desc').textContent = txt;
+      }
+
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
+        const t = btn.dataset.tab;
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+        document.getElementById(`tab-${t}`).classList.remove('hidden');
+        document.getElementById('roomSelectorBar').classList.toggle('hidden', t === 'settings');
+        document.querySelectorAll('.tab-btn').forEach(b => {
+          const active = b.dataset.tab === t;
+          b.className = b.className.replace(/bg-orange-600 text-white shadow-sm|text-slate-300 hover:bg-slate-700\/70 hover:text-white/g, '');
+          b.classList.add(...(active ? ['bg-orange-600','text-white','shadow-sm'] : ['text-slate-300','hover:bg-slate-700/70','hover:text-white']));
+        });
+      }));
+
+      document.getElementById('modeClassBtn').addEventListener('click', () => { mode = 'CLASS'; selected.clear(); renderAll(); });
+      document.getElementById('modeExamBtn').addEventListener('click', () => { mode = 'EXAM'; selected.clear(); renderAll(); });
+      document.querySelectorAll('.ai-chip').forEach(c => c.addEventListener('click', () => { document.getElementById('aiPromptInput').value = c.dataset.chip; }));
+
+      document.getElementById('runAiBtn').addEventListener('click', async () => {
+        const prompt = document.getElementById('aiPromptInput').value.trim();
+        if (!prompt) return showToast('พิมพ์คำสั่งก่อนครับ');
+        setStep(1, 'step-done', getMeta(activeRoom).name);
+        setStep(2, 'step-active', 'กำลังเรียก Gemini...');
+        const res = await fetch('/api/ai-workflow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roomId: activeRoom, prompt }) });
+        const data = await res.json();
+        dbState = data.state;
+        const intent = data.intent || {};
+        setStep(2, 'step-done', data.usedGemini ? 'Gemini 2.5 Flash' : 'Local Parser');
+
+        if (intent.action === 'REPORT_BROKEN' && intent.seat_code) {
+          setStep(3, 'step-warn', `เครื่อง #${intent.seat_code}`);
+          setStep(4, 'step-done', 'บันทึก SQLite แล้ว');
+          setStep(5, 'step-done', 'Log แล้ว');
+          setStep(6, 'step-done', 'กันคนจองชน');
+          selected.delete(Number(intent.seat_code));
+          renderAll();
+          showToast(`บันทึกเครื่องเสีย #${intent.seat_code} ลง Supabase แล้ว`);
+        } else {
+          const rows = dbState.rooms[activeRoom] || [];
+          let cands = rows.filter(r => r.status === 'AVAILABLE').map(r => ({ ...r, c: getSeatCoords(activeRoom, r.seat_code) })).filter(r => !isExamBlocked(r.c));
+          if (intent.zone && intent.zone !== 'ANY') {
+            if (['FRONT_LEFT','FRONT_RIGHT','BACK_LEFT','BACK_RIGHT'].includes(intent.zone)) cands = cands.filter(r => r.zone === intent.zone);
+            else if (intent.zone === 'FRONT_ALL') cands = cands.filter(r => r.zone.startsWith('FRONT'));
+            else if (intent.zone === 'BACK_ALL') cands = cands.filter(r => r.zone.startsWith('BACK'));
+            else if (intent.zone === 'DOOR') cands = cands.filter(r => r.c.isRightWall);
+          }
+          if (intent.want_ac) { const ac = cands.filter(r => r.c.isLeftWall || r.c.isRightWall); if (ac.length) cands = ac; }
+          const pick = cands.slice(0, intent.count || 1).map(r => r.seat_code);
+          selected = new Set(pick);
+          setStep(3, 'step-done', pick.length ? `เลือก #${pick.join(',')}` : 'เต็มแล้ว');
+          setStep(4, 'step-done', 'ไฮไลต์บนผัง');
+          setStep(5, 'step-done', 'Log แล้ว');
+          setStep(6, 'step-done', 'พร้อมกดยืนยัน');
+          renderAll();
+          showToast(pick.length ? `AI เลือกที่นั่ง ${pick.join(', ')} ให้แล้ว!` : 'โซนที่ขอไม่มีที่นั่งว่าง');
+        }
+      });
+
+      document.getElementById('bookingForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!selected.size) return showToast('กรุณาเลือกที่นั่งก่อน');
+        const seatCodes = Array.from(selected).sort((a,b) => a - b);
+        const res = await fetch('/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roomId: activeRoom, seatCodes, studentId: document.getElementById('studentIdInput').value.trim(), studentName: document.getElementById('studentNameInput').value.trim(), course: document.getElementById('courseInput').value.trim(), mode }) });
+        dbState = (await res.json()).state;
+        selected.clear(); renderAll(); showToast(`จองที่นั่ง ${seatCodes.join(', ')} ลง Supabase แล้ว`);
+      });
+
+      document.getElementById('reportSelectedBrokenBtn').addEventListener('click', async () => {
+        if (!selected.size) return showToast('คลิกเลือกที่นั่งก่อน');
+        const seatCodes = Array.from(selected).sort((a,b) => a - b);
+        const res = await fetch('/api/seats/report-broken', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roomId: activeRoom, seatCodes, note: 'แจ้งเสียจากหน้าผังห้อง' }) });
+        dbState = (await res.json()).state;
+        selected.clear(); renderAll(); showToast(`แจ้งเครื่องเสีย ${seatCodes.join(', ')} ลง Supabase แล้ว`);
+      });
+
+      document.getElementById('searchBookingInput').addEventListener('input', renderBookings);
+      document.getElementById('filterBookingStatus').addEventListener('change', renderBookings);
+      document.getElementById('exportCsvBtn').addEventListener('click', () => {
+        const lines = ['room,seat_code,zone,status,student_id,student_name,note'];
+        ROOMS_META.forEach(m => (dbState.rooms[m.id] || []).filter(r => r.status !== 'AVAILABLE').forEach(r => lines.push([m.name, r.seat_code, r.zone, r.status, r.booking?.studentId || '', r.booking?.studentName || '', r.note || ''].map(v => `"${String(v).replace(/"/g,'""')}"`).join(','))));
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' })); a.download = 'nu_seatbox_bookings.csv'; a.click();
+      });
+      document.getElementById('saveSettingsBtn').addEventListener('click', () => {
+        settings.maxSeats = Number(document.getElementById('settingMaxSeats').value) || 4;
+        settings.examPattern = document.getElementById('settingExamPattern').value || 'checker';
+        selected.clear(); renderAll(); showToast('บันทึกการตั้งค่าแล้ว');
+      });
+      document.getElementById('settingsClearLogsBtn').addEventListener('click', async () => {
+        const res = await fetch('/api/logs/clear', { method: 'POST' }); dbState = (await res.json()).state; renderAll(); showToast('ล้าง Log แล้ว');
+      });
+      document.getElementById('settingsResetAllBtn').addEventListener('click', async () => {
+        const res = await fetch('/api/reset', { method: 'POST' }); dbState = (await res.json()).state; selected.clear(); renderAll(); showToast('รีเซ็ตที่นั่งทั้งหมดกลับเป็นว่างแล้ว');
+      });
+
+      checkStatus();
+      fetchState();
+      if (window.lucide) lucide.createIcons();
+    })();
+  </script>
+</body>
+</html>

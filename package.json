@@ -1,0 +1,14 @@
+{
+  "name": "nu-seatbox-supabase",
+  "version": "1.0.0",
+  "description": "NU SeatBox — ระบบจองห้องคอมพิวเตอร์ อาคารปราบไตรจักร ชั้น 4 (Gemini API + Supabase Cloud)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2"
+  }
+}
