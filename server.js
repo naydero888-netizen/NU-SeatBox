@@ -45,11 +45,22 @@ async function buildStatePayload() {
     return { rooms: emptyRooms, logs: [{ time: '--:--:--', level: 'WARNING', message: 'กรุณาใส่ SUPABASE_URL และ SUPABASE_KEY ในไฟล์ .env' }] };
   }
 
-  const [{ data: seatRows }, { data: bookingRows }, { data: logs }] = await Promise.all([
+  const [
+    { data: seatRows, error: seatErr },
+    { data: bookingRows, error: bookingErr },
+    { data: logs, error: logErr }
+  ] = await Promise.all([
     supabase.from('seats').select('room_id, seat_code, zone, status, note').order('room_id').order('seat_code'),
     supabase.from('bookings').select('room_id, seat_code, student_id, student_name, course_name, mode, created_at').order('id', { ascending: false }),
     supabase.from('workflow_logs').select('time, level, message').order('id', { ascending: false }).limit(40)
   ]);
+  if (seatErr || bookingErr || logErr) {
+    return {
+      rooms: Object.fromEntries(ROOMS_META.map(r => [r.id, []])),
+      logs: [{ time: '--:--:--', level: 'ERROR', message: (seatErr || bookingErr || logErr).message }],
+      debug: { seatErr: seatErr?.message, bookingErr: bookingErr?.message, logErr: logErr?.message, urlPreview: SUPABASE_URL.slice(0, 35) }
+    };
+  }
 
   const bookingMap = {};
   for (const b of (bookingRows || [])) {
