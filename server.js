@@ -54,11 +54,20 @@ async function buildStatePayload() {
     supabase.from('bookings').select('room_id, seat_code, student_id, student_name, course_name, mode, created_at').order('id', { ascending: false }),
     supabase.from('workflow_logs').select('time, level, message').order('id', { ascending: false }).limit(40)
   ]);
+
   if (seatErr || bookingErr || logErr) {
+    const firstErr = (seatErr || bookingErr || logErr).message;
+    const emptyRooms = {};
+    ROOMS_META.forEach(r => { emptyRooms[r.id] = []; });
     return {
-      rooms: Object.fromEntries(ROOMS_META.map(r => [r.id, []])),
-      logs: [{ time: '--:--:--', level: 'ERROR', message: (seatErr || bookingErr || logErr).message }],
-      debug: { seatErr: seatErr?.message, bookingErr: bookingErr?.message, logErr: logErr?.message, urlPreview: SUPABASE_URL.slice(0, 35) }
+      rooms: emptyRooms,
+      logs: [{ time: new Date().toTimeString().slice(0, 8), level: 'ERROR', message: 'Supabase Error: ' + firstErr }],
+      debug: {
+        seatErr: seatErr ? seatErr.message : null,
+        bookingErr: bookingErr ? bookingErr.message : null,
+        logErr: logErr ? logErr.message : null,
+        urlPreview: SUPABASE_URL.slice(0, 40)
+      }
     };
   }
 
@@ -200,7 +209,8 @@ app.post('/api/seats/report-broken', async (req, res) => {
   const { roomId, seatCodes, note } = req.body || {};
   const meta = ROOMS_META.find(r => r.id === String(roomId)) || ROOMS_META[0];
   const codes = (seatCodes || []).map(Number);
-  await supabase.from('seats').update({ status: 'BROKEN', note: note || 'แจ้งเสียจากหน้าผังห้อง', updated_at: new Date().toISOString() }).eq('room_id', meta.id).in('seat_code', codes);
+  const { error: updErr } = await supabase.from('seats').update({ status: 'BROKEN', note: note || 'แจ้งเสียจากหน้าผังห้อง', updated_at: new Date().toISOString() }).eq('room_id', meta.id).in('seat_code', codes);
+  if (updErr) return res.status(500).json({ error: 'บันทึกเครื่องเสียไม่สำเร็จ: ' + updErr.message });
   await supabase.from('bookings').delete().eq('room_id', meta.id).in('seat_code', codes);
   await logEvent('WARNING', `[${meta.name}] แจ้งเครื่องเสียที่นั่ง ${codes.join(', ')}`);
   res.json({ ok: true, state: await buildStatePayload() });
